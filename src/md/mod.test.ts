@@ -320,6 +320,73 @@ test('browser renders ssr hydration shells when html extraction is thin', async 
   expect(result.meta.title).toBe('Careers | Ashby')
 })
 
+test('keeps source content when browser render also produces thin content', async () => {
+  const requests: Array<{ previous: number | undefined; render: boolean; url: string }> = []
+  const md = create({
+    fetch: async () =>
+      new Response(
+        '<!doctype html><html><head><title>Thin Shell</title></head><body><div id="__next"><main><p>A.</p></main></div><script type="module" src="/app.js"></script></body></html>',
+        { headers: { 'content-type': 'text/html; charset=utf-8' }, status: 200 },
+      ),
+    profiles,
+    transport: defineTransport(async (url, init, context) => {
+      requests.push({
+        previous: context.previous?.status,
+        render: context.render ?? false,
+        url: url.href,
+      })
+      if (context.render)
+        return new Response(
+          '<!doctype html><html><head><title>Thin Shell</title></head><body><main><p>B.</p></main></body></html>',
+          { headers: { 'content-type': 'text/html; charset=utf-8' }, status: 200 },
+        )
+      return context.fetch(url, init)
+    })(),
+  })
+
+  const result = await md.fetch('https://example.com')
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+
+  expect(requests).toEqual([
+    { previous: undefined, render: false, url: 'https://example.com/' },
+    { previous: 200, render: true, url: 'https://example.com/' },
+  ])
+  expect(result.content).toContain('A.')
+  expect(result.content).not.toContain('B.')
+})
+
+test('keeps source content when browser render transport throws', async () => {
+  const requests: Array<{ previous: number | undefined; render: boolean; url: string }> = []
+  const md = create({
+    fetch: async () =>
+      new Response(
+        '<!doctype html><html><head><title>Error Shell</title></head><body><div id="__next"><main><p>Source content</p></main></div><script type="module" src="/app.js"></script></body></html>',
+        { headers: { 'content-type': 'text/html; charset=utf-8' }, status: 200 },
+      ),
+    profiles,
+    transport: defineTransport(async (url, init, context) => {
+      requests.push({
+        previous: context.previous?.status,
+        render: context.render ?? false,
+        url: url.href,
+      })
+      if (context.render) throw new Error('Browser render failed')
+      return context.fetch(url, init)
+    })(),
+  })
+
+  const result = await md.fetch('https://example.com')
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+
+  expect(requests).toEqual([
+    { previous: undefined, render: false, url: 'https://example.com/' },
+    { previous: 200, render: true, url: 'https://example.com/' },
+  ])
+  expect(result.content).toContain('Source content')
+})
+
 test('unwraps cloudflare browser rendering content responses', async () => {
   const result = await transports.cfBrowserRendering({
     accountId: 'account',
