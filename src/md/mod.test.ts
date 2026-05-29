@@ -283,6 +283,43 @@ test('browser renders spa shells when html extraction is empty', async () => {
   expect(result.meta.title).toBe('SPA')
 })
 
+test('browser renders ssr hydration shells when html extraction is thin', async () => {
+  const requests: Array<{ previous: number | undefined; render: boolean; url: string }> = []
+  const md = create({
+    fetch: async () =>
+      new Response(
+        '<!doctype html><html><head><title>Careers | Ashby</title><meta name="next-head-count" content="14"></head><body><div id="__next"><header id="site-header">Nav</header><main class="c-main"><h1>Careers</h1><p>Loading jobs...</p></main><footer>Footer</footer></div><script src="/_next/static/chunks/webpack.js"></script><script src="/_next/static/chunks/framework.js"></script><script src="/_next/static/chunks/main.js"></script><script src="/_next/static/chunks/pages/careers.js"></script></body></html>',
+        { headers: { 'content-type': 'text/html; charset=utf-8' }, status: 200 },
+      ),
+    profiles,
+    transport: defineTransport(async (url, init, context) => {
+      requests.push({
+        previous: context.previous?.status,
+        render: context.render ?? false,
+        url: url.href,
+      })
+      if (context.render)
+        return new Response(
+          '<!doctype html><html><head><title>Careers | Ashby</title></head><body><main><h1>Careers</h1><p>Senior Software Engineer - Full Stack</p><p>Product Designer</p><p>This rendered listing proves browser rendering produced useful page content instead of the empty hydration shell.</p></main></body></html>',
+          { headers: { 'content-type': 'text/html; charset=utf-8' }, status: 200 },
+        )
+      return context.fetch(url, init)
+    })(),
+  })
+
+  const result = await md.fetch('https://example.com')
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+
+  expect(requests).toEqual([
+    { previous: undefined, render: false, url: 'https://example.com/' },
+    { previous: 200, render: true, url: 'https://example.com/' },
+  ])
+  expect(result.content).toContain('Senior Software Engineer')
+  expect(result.content).not.toContain('Loading jobs...')
+  expect(result.meta.title).toBe('Careers | Ashby')
+})
+
 test('unwraps cloudflare browser rendering content responses', async () => {
   const result = await transports.cfBrowserRendering({
     accountId: 'account',

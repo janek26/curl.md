@@ -164,12 +164,11 @@ export function create(options: create.Options = {}): create.ReturnType {
           } catch {}
         }
 
-        const isSpaShell = (() => {
-          // Client-only apps usually ship an empty mount node plus a JS entrypoint.
-          if (!/<script\b[^>]*(?:\bsrc=|\btype=["']module["'])/iu.test(text)) return false
-          return spaMountElementPattern.test(text)
-        })()
-        if (isSpaShell && shouldUseFallbackContent) {
+        const shouldAttemptBrowserRender =
+          shouldUseFallbackContent &&
+          (spaMountElementPattern.test(text) || // existing: empty SPA mount node
+            hasScriptImports(text)) // new: SSR hydration shell with scripts
+        if (shouldAttemptBrowserRender) {
           try {
             const renderedResponse = await (async () => {
               // Ask the transport chain for an expensive browser-rendered retry only on SPA shells.
@@ -484,6 +483,10 @@ const embeddedMarkdownElementPattern = new RegExp(
     ')(?:\\s*=\\s*(?:"[^"]*"|\'[^\']*\'|[^\\s"\'=<>`]+))?[^>]*>([\\s\\S]*?)<\\/\\1>',
   'giu',
 )
+
+function hasScriptImports(text: string): boolean {
+  return /<script\b[^>]*(?:\bsrc=|\btype=["']module["'])/iu.test(text)
+}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
